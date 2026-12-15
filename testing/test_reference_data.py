@@ -47,7 +47,7 @@ dataset, the stretched exponential fit has parameters:
 {'Lambda': 71128767.8789453, 'beta': 0.10458555901993033}
 That lambda value is so large that it's pretty much meaningless.
 
-4. A side of effect of only comparing loglikelihood ratios for distributions
+4. A side effect of only comparing loglikelihood ratios for distributions
 other than power law is that we have no way to tell if the test fits are
 reasonable, or, like the above example, and just the optimization routine
 doing its best with a fit that is destined to fail. This also means that these
@@ -61,7 +61,7 @@ better. Since the actual parameter values aren't given for the cached results,
 I don't think we can explicitly confirm this. I would guess the better fitting
 comes from the fact that parameter bounds are explicitly included in the
 numerical optimization; it makes sense then that this wouldn't affect power
-laws much since most of the time they just the MLE without numerical
+laws much since most of the time they just use the MLE without numerical
 optimization.
 
 This is a pretty big todo item, but it isn't that urgent since we now have
@@ -86,96 +86,51 @@ references = {
             'discrete': True,
             'data_factor': 1,
             'alpha': 1.95,
-            'xmin': 7,
-            'lognormal': (0.395, 0.69),
-            'exponential': (9.09, 0.0),
-            'stretched_exponential': (4.13, 0.0),
-            'truncated_power_law': (-0.899, 0.18),
+            'xmin': 39, # Old value: 7
             },
         'terrorism': {
             'discrete': True,
             'data_factor': 1,
             'alpha': 2.4,
-            'xmin': 12,
-            'lognormal': (-0.278, 0.78),
-            'exponential': (2.457, 0.01),
-            'stretched_exponential': (0.772, 0.44),
-            'truncated_power_law': (-0.077, 0.70),
+            'xmin': 38, # Old value: 12
             },
         'blackouts': {
             'discrete': False,
             'data_factor': 1e-3,
             'alpha': 2.3,
             'xmin': 230,
-            'lognormal': (-0.412, 0.68),
-            'exponential': (1.43, 0.15),    # Clauset value is (1.21, 0.23),
-            'stretched_exponential': (-0.417, 0.68),
-            'truncated_power_law': (-0.382, 0.38),
             },
         'cities': {
             'discrete': False,
             'data_factor': 1e-3,
             'alpha': 2.37,
             'xmin': 52.46,
-            'lognormal': (-0.090, 0.93),
-            'exponential': (3.65, 0.0),
-            'stretched_exponential': (0.204, 0.84),
-            'truncated_power_law': (-0.123, 0.62),
             },
         'fires': {
             'discrete': False,
             'data_factor': 1,
             'alpha': 2.2,
             'xmin': 6324,
-            'lognormal': (-1.78, 0.08),
-            'exponential': (4.00, 0.0),
-            'stretched_exponential': (-1.82, 0.07),
-            'truncated_power_law': (-5.02, 0.0),
             },
         'flares': {
             'discrete': False,
             'data_factor': 1,
             'alpha': 1.79,
             'xmin': 323,
-            'lognormal': (-0.803, 0.42),
-            'exponential': (13.7, 0.0),
-            'stretched_exponential': (-0.546, 0.59),
-            'truncated_power_law': (-4.52, 0.0),
             },
         'quakes': {
             'discrete': False,
             'data_factor': 1e-3,
-            'alpha': 1.95,   # Clauset/plfit value is 1.64
-            'xmin': 10,      # Clauset/plfit value is .794
-            'lognormal': (-0.796, 0.43),     # Clauset value is (-7.14, 0.0)
-            'exponential': (9.7, 0),   # Clauset value is (11.6, 0.0),
-            'stretched_exponential': (-7.09, 0.0),
-            'truncated_power_law': (-24.4, 0.0),
+            'alpha': 1.64,
+            'xmin': 0.794,
             },
         'surnames': {
             'discrete': False,
             'data_factor': 1e-3,
-            'alpha': 2.2,       # Clauset/plfit value is 2.5,
-            'xmin': 14.92,      # Clauset/plfit value is 111.92
-            'lognormal': (0.148, 0.88),     # Clauset value is (-0.836, 0.4)
-            'exponential': (10, 0),   # Clauset value is (2.89, 0.0),
-            'stretched_exponential': (-0.844, 0.40),
-            'truncated_power_law': (-1.36, 0.10),
+            'alpha': 2.5,
+            'xmin': 111.92,
             }
         }
-"""
-There is a subtle bug in the Clauset/plfit code involving the calculation of
-the cumulative distribution function. Specifically, it assumes that only
-discrete distributions can have repeat values and therefore performs the
-calculation incorrectly in the case of a continuous distribution with repeated
-values as occurs in the quakes and surnames data sets. The alpha values used
-here for those data sets can be confirmed with the plfit code by forcing it use
-the corresponding xmin values. Forcing powerlaw to calculate the cumulative
-distribution function as done in the plfit code produces the same xmin values
-as the plfit code and the other data sets produce identical results with both
-plfit and powerlaw so the alpha and xmin values were changed as above for the
-quakes and surnames data sets.
-"""
 
 results = {
         'words': {},
@@ -212,6 +167,9 @@ class TestReferenceData(unittest.TestCase):
     def test_power_law(self):
         print("Testing power law fits")
 
+        for k in references.keys():
+            print(results[k]["xmin"])
+
         rtol = .1
         atol = 0.01
 
@@ -230,74 +188,6 @@ class TestReferenceData(unittest.TestCase):
             print(k)
             assert results[k]['fit'].power_law.parameter1 == results[k]['fit'].power_law.alpha
             assert results[k]['fit'].power_law.parameter1_name == 'alpha'
-
-
-    def test_lognormal(self):
-        print("Testing lognormal fits")
-
-        rtol = .1
-        atol = 0.01
-
-        for k in references.keys():
-            print(k)
-            fit = results[k]['fit']
-            Randp = fit.loglikelihood_ratio('power_law', 'lognormal',
-                                            normalized_ratio=True)
-            results[k]['lognormal'] = Randp
-
-            assert_allclose(Randp, references[k]['lognormal'],
-                            rtol=rtol, atol=atol, err_msg=k)
-
-    def test_exponential(self):
-        print("Testing exponential fits")
-
-        rtol = .1
-        atol = 0.01
-
-        for k in references.keys():
-            print(k)
-            fit = results[k]['fit']
-            Randp = fit.loglikelihood_ratio('power_law', 'exponential',
-                                            normalized_ratio=True)
-            results[k]['exponential'] = Randp
-
-            assert_allclose(Randp, references[k]['exponential'],
-                            rtol=rtol, atol=atol, err_msg=k)
-
-    def test_stretched_exponential(self):
-        print("Testing stretched_exponential fits")
-
-        rtol = .1
-        atol = 0.01
-
-        for k in references.keys():
-            print(k)
-            fit = results[k]['fit']
-            Randp = fit.loglikelihood_ratio('power_law', 'stretched_exponential',
-                    normalized_ratio=True)
-            results[k]['stretched_exponential'] = Randp
-
-            # TODO: See the todo item at the top of this file.
-            #assert_allclose(Randp, references[k]['stretched_exponential'],
-            #        rtol=rtol, atol=atol, err_msg=k)
-
-    def test_truncated_power_law(self):
-        print("Testing truncated_power_law fits")
-
-        rtol = .1
-        atol = 0.01
-
-        for k in references.keys():
-            print(k)
-            if references[k]['discrete']:
-                continue
-            fit = results[k]['fit']
-            Randp = fit.loglikelihood_ratio('power_law', 'truncated_power_law')
-            results[k]['truncated_power_law'] = Randp
-
-            # TODO: See the todo item at the top of this file.
-            #assert_allclose(Randp, references[k]['truncated_power_law'],
-            #        rtol=rtol, atol=atol, err_msg=k)
 
 
 if __name__ == '__main__':

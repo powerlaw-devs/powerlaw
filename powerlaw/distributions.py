@@ -784,7 +784,6 @@ class Distribution(object):
             warnings.warn(f"No valid fits found for distribution {self.name}.")
 
         # Recompute goodness of fit metrics
-        self.loglikelihood = np.sum(self.loglikelihoods(data))
         self.compute_distance_metrics(data)
 
         # Give a warning if the fit parameters are very close to the
@@ -824,7 +823,7 @@ class Distribution(object):
         renamed ``compute_distance_metrics()`` because it computes several
         distance metrics (including KS).
         """
-        compute_distance_metrics(data)
+        self.compute_distance_metrics(data)
         return self.D
 
     
@@ -891,44 +890,43 @@ class Distribution(object):
             self.Asquare = nan
             return self.D
 
+        self.loglikelihood = np.sum(self.loglikelihoods(data))
+
         # In order to compute KS and other distance metrics, we need the
         # cumulative distribution function for the real data, as well as
         # for the fit distribution.
 
-        # If we have a parent fit, the one for the real data should already
-        # have been calculated.
-        if self.parent_Fit:
-            bins = self.parent_Fit.fitting_cdf_bins
-            Actual_CDF = self.parent_Fit.fitting_cdf
-            # But since xmin may be specific to this distribution, not the
-            # parent fit, we need to do the filtering here.
-            ind = bins >= self.xmin
-            bins = bins[ind]
-            Actual_CDF = Actual_CDF[ind]
-
-            # And we remove all the probability that was contained in
-            # bins before xmin
-            dropped_probability = Actual_CDF[0]
-            Actual_CDF -= dropped_probability
-            Actual_CDF /= 1 - dropped_probability
-
-        else:
-            # If we don't have the cdf already computed, we compute it now
-            bins, Actual_CDF = cdf(data)
+        # The version here might be slightly different from the version that
+        # the user actually sees since we want to make sure not to remove
+        # duplicate values since we will want to subtract from the theoretical
+        # one in a little. For example, if our data is [1, 1, 2, 3],
+        # the user would probably see the cdf [0.5, 0.75, 1.0], whereas
+        # this version will be [0.5, 0.5, 0.75, 1.0].
+        # The distinction is that the latter methods weighs each sample
+        # equally, while the former method weighs each unique value within
+        # the samples equally.
+        bins, actual_CDF = cdf(data, unique=False)
 
         # Now compute the theoretical cdf of the fit distribution
-        Theoretical_CDF = self.cdf(bins)
+        theoretical_CDF = self.cdf(bins)
 
-        CDF_diff = Theoretical_CDF - Actual_CDF
+        # To compute the KS and Kuiper distances, we need these two objects,
+        # we can be thought of as distance between the theoretical cdf and
+        # the cdf (assuming cdf is defined as using "less than or equal to")
+        # versus the cdf assuming it is defined using "less than"). For more
+        # information, as well as why the commented out code below is *not*
+        # correct, see:
+        # https://github.com/powerlaw-devs/powerlaw/pull/110
+        # Note also that this metric does not work for discrete distributions
+        # with repeated values!
+        self.D_plus = np.max(theoretical_CDF - np.searchsorted(bins, bins, side='left') / len(bins))
+        self.D_minus = np.max(np.searchsorted(bins, bins, side='right') / len(bins) - theoretical_CDF)
 
-        # Compute the various metrics of distance between the two
-        # distributions based on the difference in CDFs
-        self.D_plus = np.max(CDF_diff)
-        self.D_minus = -np.min(CDF_diff)
-
-        # Not sure if this metric has a proper name, it's not mentioned
-        # anywhere in the documentation.
-        self.Kappa = 1 + np.mean(CDF_diff)
+        # Note that the above calculation is *not* the same as the (old)
+        # version below!
+        #CDF_diff = theoretical_CDF - actual_CDF
+        #self.D_plus = np.max(CDF_diff)
+        #self.D_minus = -np.min(CDF_diff)
 
         # Kolmogorov-Smirnov distance, D
         # Insensitive to differences at the tails of the distributions.
@@ -939,12 +937,17 @@ class Distribution(object):
         # same as the KS distance
         self.V = self.D_plus + self.D_minus
 
+        # Not sure if this metric has a proper name, it's not mentioned
+        # anywhere in the documentation.
+        CDF_diff = theoretical_CDF - actual_CDF
+        self.Kappa = 1 + np.mean(CDF_diff)
+
         # Anderson-Darling distance, Asquare
         # Very conservative distance metric, so only works well with
         # lots of points.
         self.Asquare = np.sum((
                             (CDF_diff**2) /
-                            (Theoretical_CDF * (1 - Theoretical_CDF) + 1e-12)
+                            (theoretical_CDF * (1 - theoretical_CDF) + 1e-12)
                             )[1:]
                              )
 
