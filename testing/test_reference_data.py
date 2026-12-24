@@ -6,6 +6,15 @@ saved values.
 All of the test datasets can be loaded using ``powerlaw.load_test_dataset()``
 if you would like to experiment with them.
 
+Make sure to use the same parameters as are actually used during the tests
+if want things to be consistent, ie.
+
+    data = pl.load_test_dataset(<dataset>)
+
+    fit = pl.Fit(data, discrete=<discrete>, estimate_discrete=False, test_all_xmin=True)
+    fit.plot_pdf()
+    plt.show()
+
 Note: in the original repo, quakes.txt was given such that to get the
 actual data, you need to do 10**(data). This is confusing since it is
 the only file that requires special preprocessing, so I've saved the
@@ -81,17 +90,30 @@ import numpy as np
 # people, so we have to account for that. To my knowledge (not confirmed)
 # all of the datasets that have a non-unity value for data_factor have
 # such a value because the raw data is given in thousands of something.
+
+# Since v2.0.1, the fit results for words and terrorism have changed.
+# To help debugging in case we eventually find that the old values were
+# better, here is the output of those fitting tests before and after this
+# change:
+#
+# words (pre v2.0.1)
+# xmin: 7
+# alpha: 1.9527
+#
+# terrorism (pre v2.0.1)
+# xmin: 12
+# alpha: 2.36996
 references = {
         'words': {
             'discrete': True,
             'data_factor': 1,
-            'alpha': 1.95,
+            'alpha': 1.895,
             'xmin': 39, # Old value: 7
             },
         'terrorism': {
             'discrete': True,
             'data_factor': 1,
-            'alpha': 2.4,
+            'alpha': 2.432,
             'xmin': 38, # Old value: 12
             },
         'blackouts': {
