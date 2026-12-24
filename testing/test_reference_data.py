@@ -189,9 +189,6 @@ class TestReferenceData(unittest.TestCase):
     def test_power_law(self):
         print("Testing power law fits")
 
-        for k in references.keys():
-            print(results[k]["xmin"])
-
         rtol = .1
         atol = 0.01
 
