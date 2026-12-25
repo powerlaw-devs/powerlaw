@@ -120,7 +120,7 @@ def loglikelihood_ratio(loglikelihoods1, loglikelihoods2, nested=False, normaliz
 # Both cdf and ccdf used to have the keyword 'survival' which controlled
 # whether you get the cdf or ccdf, but since we already have two functions
 # having that is redundant and confusing.
-def cdf(data, xmin=None, xmax=None):
+def cdf(data, xmin=None, xmax=None, unique=True):
     """
     Compute the cumulative distribution function (CDF) of the data.
 
@@ -135,6 +135,13 @@ def cdf(data, xmin=None, xmax=None):
     xmax : int or float, optional
         The maximum data size to include. Values greater than xmax are
         excluded.
+
+    unique : bool, optional
+        Whether to evaluate the CDF for every value of the provided data 
+        preserving duplicates of the same value (False) or whether to remove
+        duplicate values (True, default). For most cases, removing duplicates
+        is probably the correct move, unless you are calculating some
+        metric between CDF values.
 
     Returns
     -------
@@ -157,19 +164,24 @@ def cdf(data, xmin=None, xmax=None):
     n = float(len(data))
     data = np.sort(data)
 
+    # Start without removing duplicates, and do it at the end if we need
+    # to.
+    unique_data = data
+
     # If there are no repeated values, then we just add probability 1/n
     # after each point, which means the cumulative distribution will just
     # be 1/n, 2/n, 3/n, ... n/n.
-    all_unique = not any(data[:-1]==data[1:])
+    all_unique = not any(data[:-1] == data[1:])
     if all_unique:
-        # Note the +1; see EliasL's Issue #111
-        #CDF = np.arange(1, n+1) / n
-        CDF = np.arange(0, n) / n
-
-        unique_data = data
+        # Note the +1; see EliasL's Issue #111, but the summary is that we
+        # want to count the number of values that are less than or equal to
+        # the current value, so there should always be at least one value
+        # less than or equal to every value (if there is just one value, then
+        # it is the value itself).
+        CDF = np.arange(1, n+1) / n
 
     else:
-        # If we have unique values, so points will add l/n probability,
+        # If we have unique values, points will add l/n probability,
         # where l is greater than 1, so we need to note where there are
         # duplicates.
 
@@ -177,12 +189,15 @@ def cdf(data, xmin=None, xmax=None):
         # calculate the CDF of data with repeated values comes from Adam
         # Ginsburg's plfit code, specifically:
         # https://github.com/keflavich/plfit/commit/453edc36e4eb35f35a34b6c792a6d8c7e848d3b5#plfit/plfit.py
-        #CDF = np.searchsorted(data, data, side='right') / n
-        CDF = np.searchsorted(data, data, side='left') / n
+
+        # The right side kwarg is important, see the comment above in the
+        # all_unique case.
+        CDF = np.searchsorted(data, data, side='right') / n
 
         # Now we remove the duplicate points
-        unique_data, unique_indices = np.unique(data, return_index=True)
-        CDF = CDF[unique_indices]
+        if unique:
+            unique_data, unique_indices = np.unique(data, return_index=True)
+            CDF = CDF[unique_indices]
 
     return unique_data, CDF
 
