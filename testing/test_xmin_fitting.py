@@ -11,6 +11,7 @@ import powerlaw
 
 import pytest
 import unittest
+import warnings
 
 import numpy as np
 from numpy.testing import assert_allclose
@@ -135,6 +136,56 @@ class TestXminFitting(unittest.TestCase):
     def test_stretched_exponential(self):
         dist = powerlaw.Stretched_Exponential(xmin=1, Lambda=1e-2, beta=0.7)
         distribution_fit_xmin(dist, x0=1, xmax=1e3, xmin=20)
+
+
+class TestFixedXminWarning(unittest.TestCase):
+    """
+    Test the warning for a fixed xmin that is far below the data (#130).
+    """
+
+    def fit_warnings(self, data, **kwargs):
+        """
+        Return the "far below" warnings raised when creating a Fit.
+        """
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            powerlaw.Fit(data, **kwargs)
+
+        return [w for w in caught if issubclass(w.category, UserWarning)
+                and 'far below the smallest data point' in str(w.message)]
+
+    def zipf_counts(self):
+        """
+        Counts for 5000 draws from a 1/rank source with 10 types; the
+        smallest count is around 170.
+        """
+        weights = 1 / np.arange(1, 11)
+        rng = np.random.default_rng(130)
+        return rng.multinomial(5000, weights / np.sum(weights))
+
+    def test_warns_far_below_data(self):
+        data = self.zipf_counts()
+
+        self.assertEqual(len(self.fit_warnings(data, discrete=True, xmin=5)), 1)
+        self.assertEqual(len(self.fit_warnings(data, discrete=False, xmin=5)), 1)
+
+    def test_no_warning_if_not_verbose(self):
+        data = self.zipf_counts()
+
+        self.assertEqual(self.fit_warnings(data, discrete=True, xmin=5, verbose=0), [])
+
+    def test_no_warning_at_data_min(self):
+        data = self.zipf_counts()
+
+        self.assertEqual(self.fit_warnings(data, discrete=True, xmin=np.min(data)), [])
+
+    def test_no_warning_small_count_sample(self):
+        # Typical count data that just happens to not have any 1s. A power
+        # law from xmin=1 would expect more than 5 of them here, so this
+        # checks that we don't warn based on that alone.
+        data = [2, 2, 2, 3, 3, 3, 4, 4, 5, 5, 6, 6, 7, 8, 9, 11, 13, 16, 22, 35]
+
+        self.assertEqual(self.fit_warnings(data, discrete=True, xmin=1), [])
 
 
 if __name__ == '__main__':

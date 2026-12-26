@@ -196,6 +196,11 @@ class Fit(object):
         The data value beyond which distributions should be fitted. If
         ``None`` an optimal one will be calculated.
 
+        A fixed value should not sit far below the smallest data point:
+        the fits then also have to explain the empty range in between,
+        which can make ``distribution_compare()`` favor an exponential even
+        for heavy-tailed data. A warning is given in clear cases of this.
+
     xmax : int or float, optional
         The maximum value of the fitted distributions.
 
@@ -465,6 +470,9 @@ class Fit(object):
         self.n = float(len(self.data))
         self.n_tail = self.n + n_above_max
 
+        if self.fixed_xmin and self.verbose:
+            self._warn_if_xmin_far_below_data()
+
         ####################################
         # CREATE CACHE
         if _cache_enabled and not ignore_cache:
@@ -475,6 +483,39 @@ class Fit(object):
                     print(f'Caching file at: {new_cache_file}')
                 self.save(new_cache_file)
 
+
+
+    def _warn_if_xmin_far_below_data(self):
+        """
+        Warn if ``xmin`` is far below the smallest data point.
+
+        This requires both that the smallest data point is at least 10 times
+        ``xmin``, and that a power law starting at ``xmin`` would be expected
+        to give at least 5 points in the empty range between the two. The
+        first condition avoids warning about eg. small samples of counts
+        with ``xmin=1`` that happen to not contain any 1s; the second avoids
+        warning when there are too few points to say anything.
+        """
+        if len(self.data) == 0:
+            return
+
+        data_min = np.min(self.data)
+
+        # Same shift as in the analytic estimate of alpha for discrete data,
+        # see Power_Law.generate_initial_parameters().
+        shift = 0.5 if self.discrete else 0
+        lower = self.xmin - shift
+
+        if lower <= 0 or data_min < 10 * self.xmin:
+            return
+
+        # We use the analytic estimate of alpha so we don't have to perform
+        # a (possibly slow) numerical fit just for this check.
+        alpha = 1 + 1 / np.mean(np.log(self.data / lower))
+        n_expected = len(self.data) * (1 - ((data_min - shift) / lower)**(1 - alpha))
+
+        if n_expected >= 5:
+            warnings.warn(f'The given xmin ({self.xmin:g}) is far below the smallest data point above it ({data_min:g}); a power law starting at this xmin would be expected to have about {n_expected:.0f} of {len(self.data)} points in between. This can bias fits and distribution comparisons; consider a larger xmin, or xmin=None to fit it.')
 
 
     def __dir__(self):
