@@ -1179,7 +1179,7 @@ class Distribution(object):
         # If the upper limit of the normalization is xmax instead of
         # infinity, account for that.
         if self.xmax:
-            C -= 1 - self._cdf_base_function(self.xmax + 1)
+            C -= 1 - self._cdf_base_function(self.xmax)
 
         # Take the inverse so we can just multiply
         return 1. / C
@@ -1957,8 +1957,9 @@ class Power_Law(Distribution):
             return
 
         # If we want to use the continuous estimation and the initial
-        # guess is within  (1.5, 3], we skip numerical fitting.
-        if (not self.discrete) and (self.alpha > 1.5) and (self.alpha <= 3):
+        # guess is within  (1.5, 3], we skip numerical fitting. The analytic
+        # expression assumes there is no xmax, so it can't be used with one.
+        if (not self.discrete) and (not self.xmax) and (self.alpha > 1.5) and (self.alpha <= 3):
             self.compute_distance_metrics()
             return
 
@@ -2154,9 +2155,6 @@ class Exponential(Distribution):
 
     @property
     def _pdf_continuous_normalizer(self):
-        # We could put an expression including xmax here but it probably
-        # wouldn't make much of a difference.
-        
         # There's a reasonable chance this line can lead to overflow errors
         # since it is a positive exponential with what could be a large
         # number. The end calculation would theoretically be fine since
@@ -2175,7 +2173,12 @@ class Exponential(Distribution):
         # Just make sure if you need to use this somewhere outside of the
         # class, that you convert it back to a float after multiplying it
         # with data since not all numpy/scipy functions support long doubles.
-        return self.Lambda * np.exp(np.longdouble(self.Lambda * self.xmin))
+        C = self.Lambda * np.exp(np.longdouble(self.Lambda * self.xmin))
+
+        if self.xmax:
+            C /= -np.expm1(self.Lambda * (self.xmin - self.xmax))
+
+        return C
 
 
     @property
@@ -2186,7 +2189,7 @@ class Exponential(Distribution):
         C = (1 - np.exp(-self.Lambda)) * np.exp(np.longdouble(self.Lambda * self.xmin))
 
         if self.xmax:
-            Cxmax = (1 - np.exp(-self.Lambda)) * np.exp(np.longdouble(self.Lambda * self.xmax))
+            Cxmax = (1 - np.exp(-self.Lambda)) * np.exp(np.longdouble(self.Lambda * (self.xmax + 1)))
             C = 1/C - 1/Cxmax
             C = 1/C
 
@@ -2221,6 +2224,9 @@ class Exponential(Distribution):
             # This is _pdf_base_function(x) * _pdf_continuous_normalizer(xmin)
             # but combined into a single exponential to avoid overflow.
             likelihoods = self.Lambda * np.exp(self.Lambda * (self.xmin - data))
+
+            if self.xmax:
+                likelihoods /= -np.expm1(self.Lambda * (self.xmin - self.xmax))
 
             # Simplified so as not to throw a nan from infs being divided by each other
             likelihoods[likelihoods == 0] = 10**sys.float_info.min_10_exp
@@ -2342,6 +2348,10 @@ class Stretched_Exponential(Distribution):
         # Same issue here as with Exponential; we could get an overflow
         # error since this value might be very large, so we use float128.
         C = self.beta * self.Lambda * np.exp(np.longdouble(self.Lambda * self.xmin)**self.beta)
+
+        if self.xmax:
+            C /= -np.expm1((self.Lambda * self.xmin)**self.beta - (self.Lambda * self.xmax)**self.beta)
+
         return C
 
 
@@ -2509,8 +2519,9 @@ class Truncated_Power_Law(Distribution):
 
     @property
     def _pdf_continuous_normalizer(self):
-        from mpmath import gammainc
-        C = self.Lambda**(1 - self.alpha) / np.float64(gammainc(1 - self.alpha, self.Lambda * self.xmin))
+        from mpmath import gammainc, inf
+        upper_limit = self.Lambda * self.xmax if self.xmax else inf
+        C = self.Lambda**(1 - self.alpha) / np.float64(gammainc(1 - self.alpha, self.Lambda * self.xmin, upper_limit))
         return C
 
 
@@ -2524,8 +2535,8 @@ class Truncated_Power_Law(Distribution):
         C = ( float(exp(self.xmin * self.Lambda) /
             lerchphi(exp(-self.Lambda), self.alpha, self.xmin)) )
         if self.xmax:
-            Cxmax = ( float(exp(self.xmax * self.Lambda) /
-                lerchphi(exp(-self.Lambda), self.alpha, self.xmax)) )
+            Cxmax = ( float(exp((self.xmax + 1) * self.Lambda) /
+                lerchphi(exp(-self.Lambda), self.alpha, self.xmax + 1)) )
             C = 1.0/C - 1.0/Cxmax
             C = 1.0/C
         return C
@@ -2919,7 +2930,16 @@ class Lognormal(Distribution):
         :math:` = \sigma \sqrt{\pi / 2} \erfc\left( - \frac{\mu - \log x_{min}}{ \sigma \sqrt{2}} \right)`
         """
         from mpmath import erfc
-        return np.float64(self.sigma * np.sqrt(np.pi/2) * erfc(-(self.mu - np.log(self.xmin)) / (self.sigma * np.sqrt(2))))
+        lower = (np.log(self.xmin) - self.mu) / (self.sigma * np.sqrt(2))
+        if not self.xmax:
+            return np.float64(self.sigma * np.sqrt(np.pi/2) * erfc(lower))
+
+        upper = (np.log(self.xmax) - self.mu) / (self.sigma * np.sqrt(2))
+        # erfc is close to 2 for negative arguments, so mirror the interval
+        # when it is below the mean to not lose precision.
+        if upper < 0:
+            lower, upper = -upper, -lower
+        return np.float64(self.sigma * np.sqrt(np.pi/2) * (erfc(lower) - erfc(upper)))
 
 
     @property
